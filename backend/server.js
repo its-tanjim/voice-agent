@@ -299,7 +299,28 @@ function parseModelResponse(rawText) {
   return { reply: trimmed, action: null };
 }
 
-app.use(cors({ exposedHeaders: ["Content-Disposition"] }));
+const ALLOWED_ORIGINS = new Set([
+  "http://localhost:56176",
+  "https://superlative-kulfi-944be3.netlify.app",
+]);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    exposedHeaders: ["Content-Disposition"],
+  })
+);
+app.use((err, _req, res, next) => {
+  if (err && err.message === "Origin not allowed by CORS") {
+    return res.status(403).json({ error: "CORS origin denied." });
+  }
+  return next(err);
+});
 app.use(express.json({ limit: "1mb" }));
 
 const chatLimiter = rateLimit({

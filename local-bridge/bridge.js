@@ -11,7 +11,10 @@ dotenv.config();
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRIDGE_PORT) || 4100;
-const ALLOWED_ORIGIN = "http://localhost:56176";
+const ALLOWED_ORIGINS = new Set([
+  "http://localhost:56176",
+  "https://superlative-kulfi-944be3.netlify.app",
+]);
 const SAFE_DIR = path.resolve(
   process.env.SAFE_DIR?.trim() || "D:\\voice-agent\\workspace"
 );
@@ -26,11 +29,11 @@ if (!BRIDGE_TOKEN) {
 const app = express();
 app.use(express.json({ limit: "15mb" }));
 
-// Strict CORS: allow only http://localhost:56176 (and non-browser requests with no Origin header).
+// Strict CORS: allow only configured origins (and non-browser requests with no Origin header).
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || origin === ALLOWED_ORIGIN) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) {
         return callback(null, true);
       }
       return callback(new Error("Origin not allowed by CORS"));
@@ -412,6 +415,6 @@ app.post("/write-file", async (req, res) => {
 
 app.listen(PORT, HOST, () => {
   console.log(`Local bridge listening strictly on http://${HOST}:${PORT}`);
-  console.log(`Allowed CORS origin: ${ALLOWED_ORIGIN}`);
+  console.log(`Allowed CORS origins: ${[...ALLOWED_ORIGINS].join(", ")}`);
   console.log(`Sandboxed directory: ${SAFE_DIR}`);
 });
