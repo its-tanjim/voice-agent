@@ -1,0 +1,5 @@
+node_modules/
+.env
+local-bridge/node_modules/
+local-bridge/.env
+workspace/
