@@ -1,6 +1,7 @@
-// Swap this URL with your deployed backend URL when hosting (e.g., "https://your-api.onrender.com/api/chat").
-const API_URL = "https://voice-agent-backend-cxce.onrender.com";
-const GENERATE_FILE_URL = new URL("/api/generate-file", API_URL).toString();
+// Backend base URL (no trailing slash). Swap to "http://localhost:3000" for local development.
+const API_BASE_URL = "https://voice-agent-backend-cxce.onrender.com";
+const API_URL = `${API_BASE_URL}/api/chat`;
+const GENERATE_FILE_URL = `${API_BASE_URL}/api/generate-file`;
 const BRIDGE_URL = "http://127.0.0.1:4100";
 
 const STORAGE_KEY = "voice_assistant_history_v1";
