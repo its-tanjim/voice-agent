@@ -302,6 +302,7 @@ function parseModelResponse(rawText) {
 const ALLOWED_ORIGINS = new Set([
   "http://localhost:56176",
   "https://superlative-kulfi-944be3.netlify.app",
+  "https://voice.diplomamate.online",
 ]);
 
 app.use(

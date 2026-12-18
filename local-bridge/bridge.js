@@ -14,6 +14,7 @@ const PORT = Number(process.env.BRIDGE_PORT) || 4100;
 const ALLOWED_ORIGINS = new Set([
   "http://localhost:56176",
   "https://superlative-kulfi-944be3.netlify.app",
+  "https://voice.diplomamate.online",
 ]);
 const SAFE_DIR = path.resolve(
   process.env.SAFE_DIR?.trim() || "D:\\voice-agent\\workspace"
