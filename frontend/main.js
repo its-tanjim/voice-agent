@@ -1,5 +1,5 @@
 // Swap this URL with your deployed backend URL when hosting (e.g., "https://your-api.onrender.com/api/chat").
-const API_URL = "http://localhost:3000/api/chat";
+const API_URL = "https://voice-agent-backend-cxce.onrender.com";
 const GENERATE_FILE_URL = new URL("/api/generate-file", API_URL).toString();
 const BRIDGE_URL = "http://127.0.0.1:4100";
 
