@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import fs from "node:fs";
 import path from "node:path";
 import PDFDocument from "pdfkit";
+import * as googleTTS from "google-tts-api";
 import { rateLimit } from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 
@@ -370,6 +371,53 @@ function buildInputSteps(history, message) {
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+app.get("/api/tts", async (req, res) => {
+  const text = typeof req.query.text === "string" ? req.query.text.trim() : "";
+  if (!text) {
+    return res
+      .status(400)
+      .json({ error: "Query parameter 'text' is required." });
+  }
+
+  if (text.length > 1500) {
+    return res
+      .status(400)
+      .json({ error: "Text is too long for TTS (max 1500 characters)." });
+  }
+
+  const rawLang =
+    typeof req.query.lang === "string" ? req.query.lang.trim() : "bn";
+  const lang = /^[a-z]{2}(-[a-zA-Z]{2})?$/.test(rawLang) ? rawLang : "bn";
+
+  try {
+    const chunks = await googleTTS.getAllAudioBase64(text, {
+      lang,
+      slow: false,
+      host: "https://translate.google.com",
+      timeout: 10_000,
+      splitPunct: ",.?!;।",
+    });
+
+    if (!Array.isArray(chunks) || chunks.length === 0) {
+      return res.status(502).json({ error: "No TTS audio returned." });
+    }
+
+    const audioBuffer = Buffer.concat(
+      chunks.map((chunk) => Buffer.from(chunk.base64, "base64"))
+    );
+
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Length", String(audioBuffer.length));
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.send(audioBuffer);
+  } catch (err) {
+    console.error("TTS error:", err?.message || err);
+    return res
+      .status(502)
+      .json({ error: "Failed to generate text-to-speech audio." });
+  }
 });
 
 app.post("/api/generate-file", async (req, res) => {

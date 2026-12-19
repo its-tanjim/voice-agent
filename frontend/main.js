@@ -2,6 +2,7 @@
 const API_BASE_URL = "https://voice-agent-backend-cxce.onrender.com";
 const API_URL = `${API_BASE_URL}/api/chat`;
 const GENERATE_FILE_URL = `${API_BASE_URL}/api/generate-file`;
+const TTS_URL = `${API_BASE_URL}/api/tts`;
 const BRIDGE_URL = "http://127.0.0.1:4100";
 
 const STORAGE_KEY = "voice_assistant_history_v1";
@@ -59,6 +60,7 @@ let requestQueue = [];
 let sessionId = 0;
 let objectUrls = [];
 let pendingPermissionResolver = null;
+let currentAudio = null;
 
 init();
 
@@ -505,7 +507,10 @@ function appendMessageElement(msg) {
     meta.appendChild(time);
   }
 
-  if (msg.role === "assistant" && "speechSynthesis" in window) {
+  if (
+    msg.role === "assistant" &&
+    ("speechSynthesis" in window || BANGLA_REGEX.test(msg.content))
+  ) {
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "replay-btn";
@@ -1058,13 +1063,58 @@ async function executeBridgeAction(action, activeSessionId) {
   }
 }
 
-function speak(text) {
-  if (!("speechSynthesis" in window)) return;
+function findBengaliVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const normalizeLang = (lang = "") => lang.replace("_", "-").toLowerCase();
+  return (
+    voices.find((v) => normalizeLang(v.lang) === "bn-bd") ||
+    voices.find((v) => normalizeLang(v.lang) === "bn-in") ||
+    voices.find((v) => normalizeLang(v.lang).startsWith("bn")) ||
+    null
+  );
+}
 
+function playBackendTts(text, lang = "bn") {
+  const url = `${TTS_URL}?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(text)}`;
+  const audio = new Audio(url);
+  currentAudio = audio;
+
+  audio.addEventListener("playing", () => {
+    if (currentAudio === audio) {
+      setStatus("Speaking...", "speaking");
+    }
+  });
+
+  const cleanup = () => {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      if (!isListening && !isSending) setStatus("Ready");
+    }
+  };
+
+  audio.addEventListener("ended", cleanup);
+  audio.addEventListener("error", cleanup);
+
+  audio.play().catch(() => {
+    cleanup();
+  });
+}
+
+function speak(text) {
   stopSpeaking();
 
-  const utterance = new SpeechSynthesisUtterance(text);
   const hasBangla = BANGLA_REGEX.test(text);
+  const bnVoice = hasBangla ? findBengaliVoice() : null;
+
+  if (hasBangla && !bnVoice) {
+    playBackendTts(text, "bn");
+    return;
+  }
+
+  if (!("speechSynthesis" in window)) return;
+
+  const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = hasBangla ? "bn-BD" : "en-US";
   utterance.rate = 1;
   utterance.pitch = 1;
@@ -1072,13 +1122,8 @@ function speak(text) {
   const voices = window.speechSynthesis.getVoices();
   const normalizeLang = (lang = "") => lang.replace("_", "-").toLowerCase();
 
-  let preferredVoice = null;
-  if (hasBangla) {
-    preferredVoice =
-      voices.find((v) => normalizeLang(v.lang) === "bn-bd") ||
-      voices.find((v) => normalizeLang(v.lang) === "bn-in") ||
-      voices.find((v) => normalizeLang(v.lang).startsWith("bn"));
-  } else {
+  let preferredVoice = bnVoice;
+  if (!hasBangla) {
     preferredVoice =
       voices.find((v) => normalizeLang(v.lang) === "en-us" && v.localService) ||
       voices.find((v) => normalizeLang(v.lang).startsWith("en") && v.localService) ||
@@ -1103,5 +1148,17 @@ function speak(text) {
 function stopSpeaking() {
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
+  }
+  if (currentAudio) {
+    const audio = currentAudio;
+    currentAudio = null;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.removeAttribute("src");
+      audio.load();
+    } catch {
+      // Ignore audio cleanup errors.
+    }
   }
 }
