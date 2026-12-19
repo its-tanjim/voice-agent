@@ -105,6 +105,16 @@
         <p class="bridge-hint">
           Stored only in this browser's localStorage. Leave empty on phones or devices without the local bridge.
         </p>
+
+        <div class="bridge-setting-row">
+          <label for="confirmActionsToggle" class="toggle-label">
+            <span>Always ask before running local actions</span>
+            <span class="toggle-switch">
+              <input id="confirmActionsToggle" type="checkbox" checked />
+              <span class="toggle-slider" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
       </section>
 
       <main id="chatContainer" class="chat-container" aria-label="Conversation">
@@ -166,6 +176,61 @@
           </button>
         </form>
       </footer>
+    </div>
+
+    <div
+      id="permissionModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="permissionTitle"
+      aria-describedby="permissionDesc"
+    >
+      <div class="permission-card">
+        <div class="permission-header">
+          <div class="permission-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M12 8v4" />
+              <path d="M12 16h.01" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="permissionTitle">Allow local action?</h2>
+            <p id="permissionDesc" class="permission-subtitle">
+              This command will run on your computer through the local bridge.
+            </p>
+          </div>
+        </div>
+
+        <dl class="permission-details">
+          <div class="permission-row">
+            <dt>Action</dt>
+            <dd id="permAction">—</dd>
+          </div>
+          <div class="permission-row">
+            <dt>Target</dt>
+            <dd id="permTarget" class="mono">—</dd>
+          </div>
+          <div class="permission-row">
+            <dt>Endpoint</dt>
+            <dd id="permEndpoint" class="mono">—</dd>
+          </div>
+          <div id="permPreviewRow" class="permission-row permission-preview-row hidden">
+            <dt id="permPreviewLabel">Preview</dt>
+            <dd id="permPreview" class="permission-preview mono"></dd>
+          </div>
+        </dl>
+
+        <div class="permission-actions">
+          <button id="permCancelBtn" type="button" class="perm-btn perm-cancel-btn">
+            Cancel
+          </button>
+          <button id="permAllowBtn" type="button" class="perm-btn perm-allow-btn">
+            Allow
+          </button>
+        </div>
+      </div>
     </div>
 
     <script src="./main.js" defer></script>

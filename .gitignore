@@ -3,3 +3,5 @@ node_modules/
 local-bridge/node_modules/
 local-bridge/.env
 workspace/
+local-bridge/start-bridge.vbs
+local-bridge/start-bridge.vbs

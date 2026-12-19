@@ -7,6 +7,8 @@ const BRIDGE_URL = "http://127.0.0.1:4100";
 const STORAGE_KEY = "voice_assistant_history_v1";
 const TTS_PREF_KEY = "voice_assistant_tts_enabled_v1";
 const BRIDGE_TOKEN_KEY = "bridgeToken";
+const CONFIRM_ACTIONS_KEY = "confirmLocalActions";
+const SAFE_WORKSPACE_LABEL = "D:\\voice-agent\\workspace";
 const CLIENT_TIMEOUT_MS = 35_000;
 const GENERATE_FILE_TIMEOUT_MS = 20_000;
 const BRIDGE_TIMEOUT_MS = 5_000;
@@ -35,9 +37,20 @@ const bridgeTokenForm = document.getElementById("bridgeTokenForm");
 const bridgeTokenInput = document.getElementById("bridgeTokenInput");
 const bridgeClearBtn = document.getElementById("bridgeClearBtn");
 const bridgeTokenStatus = document.getElementById("bridgeTokenStatus");
+const confirmActionsToggle = document.getElementById("confirmActionsToggle");
+const permissionModal = document.getElementById("permissionModal");
+const permActionEl = document.getElementById("permAction");
+const permTargetEl = document.getElementById("permTarget");
+const permEndpointEl = document.getElementById("permEndpoint");
+const permPreviewRow = document.getElementById("permPreviewRow");
+const permPreviewLabel = document.getElementById("permPreviewLabel");
+const permPreviewEl = document.getElementById("permPreview");
+const permCancelBtn = document.getElementById("permCancelBtn");
+const permAllowBtn = document.getElementById("permAllowBtn");
 
 let history = loadHistory();
 let ttsEnabled = loadTtsPreference();
+let confirmLocalActions = loadConfirmPreference();
 let recognition = null;
 let isListening = false;
 let isSending = false;
@@ -45,6 +58,7 @@ let typingBubbleEl = null;
 let requestQueue = [];
 let sessionId = 0;
 let objectUrls = [];
+let pendingPermissionResolver = null;
 
 init();
 
@@ -64,10 +78,110 @@ function getBridgeToken() {
   }
 }
 
+function loadConfirmPreference() {
+  try {
+    const raw = localStorage.getItem(CONFIRM_ACTIONS_KEY);
+    return raw === null ? true : JSON.parse(raw) !== false;
+  } catch {
+    return true;
+  }
+}
+
 function initBridgeSettingsUI() {
   const saved = getBridgeToken();
   bridgeTokenInput.value = saved;
   updateBridgeTokenStatus(Boolean(saved));
+  if (confirmActionsToggle) {
+    confirmActionsToggle.checked = confirmLocalActions;
+  }
+}
+
+function resolvePermissionModal(allowed) {
+  permissionModal.classList.add("hidden");
+  const resolver = pendingPermissionResolver;
+  pendingPermissionResolver = null;
+  if (resolver) {
+    resolver(allowed);
+  }
+}
+
+function requestBridgePermission({
+  actionLabel,
+  target,
+  endpoint,
+  previewLabel = "Preview",
+  previewText = "",
+}) {
+  if (!confirmLocalActions) {
+    return Promise.resolve(true);
+  }
+
+  // Cancel any stale open modal before showing a new one.
+  if (pendingPermissionResolver) {
+    resolvePermissionModal(false);
+  }
+
+  permActionEl.textContent = actionLabel;
+  permTargetEl.textContent = target;
+  permEndpointEl.textContent = endpoint;
+
+  if (previewText) {
+    permPreviewLabel.textContent = previewLabel;
+    permPreviewEl.textContent =
+      previewText.length > 360 ? `${previewText.slice(0, 360)}…` : previewText;
+    permPreviewRow.classList.remove("hidden");
+  } else {
+    permPreviewEl.textContent = "";
+    permPreviewRow.classList.add("hidden");
+  }
+
+  permissionModal.classList.remove("hidden");
+  permCancelBtn.focus();
+
+  return new Promise((resolve) => {
+    pendingPermissionResolver = resolve;
+  });
+}
+
+function formatBytes(bytes) {
+  if (typeof bytes !== "number" || Number.isNaN(bytes)) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function describeBridgeAction(action) {
+  if (action.type === "open_app") {
+    return {
+      actionLabel: "Open app",
+      target: action.app,
+      endpoint: "POST /open-app",
+    };
+  }
+  if (action.type === "write_file") {
+    return {
+      actionLabel: "Write file",
+      target: `${SAFE_WORKSPACE_LABEL}\\${action.filename}`,
+      endpoint: "POST /write-file",
+      previewLabel: "Content preview",
+      previewText: action.content || "",
+    };
+  }
+  if (action.type === "open_file") {
+    return {
+      actionLabel: "Open file",
+      target: `${SAFE_WORKSPACE_LABEL}\\${action.filename}`,
+      endpoint: "POST /open-file",
+    };
+  }
+  if (action.type === "list_files") {
+    return {
+      actionLabel: "List workspace files",
+      target: SAFE_WORKSPACE_LABEL,
+      endpoint: "GET /files",
+    };
+  }
+  return null;
 }
 
 function updateBridgeTokenStatus(isConfigured) {
@@ -89,6 +203,9 @@ function bindEvents() {
   clearBtn.addEventListener("click", () => {
     sessionId += 1;
     requestQueue = [];
+    if (pendingPermissionResolver) {
+      resolvePermissionModal(false);
+    }
     revokeAllObjectUrls();
     stopSpeaking();
     stopListening();
@@ -144,6 +261,35 @@ function bindEvents() {
       // Ignore storage removal errors.
     }
     updateBridgeTokenStatus(false);
+  });
+
+  if (confirmActionsToggle) {
+    confirmActionsToggle.addEventListener("change", () => {
+      confirmLocalActions = confirmActionsToggle.checked;
+      try {
+        localStorage.setItem(
+          CONFIRM_ACTIONS_KEY,
+          JSON.stringify(confirmLocalActions)
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+    });
+  }
+
+  permAllowBtn.addEventListener("click", () => resolvePermissionModal(true));
+  permCancelBtn.addEventListener("click", () => resolvePermissionModal(false));
+
+  permissionModal.addEventListener("click", (event) => {
+    if (event.target === permissionModal) {
+      resolvePermissionModal(false);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && pendingPermissionResolver) {
+      resolvePermissionModal(false);
+    }
   });
 
   emptyStateEl.addEventListener("click", (event) => {
@@ -681,6 +827,25 @@ async function saveAndOpenViaBridge(blob, filename, activeSessionId) {
     return;
   }
 
+  const sizeLabel = formatBytes(blob?.size);
+  const allowed = await requestBridgePermission({
+    actionLabel: "Save & open generated file",
+    target: `${SAFE_WORKSPACE_LABEL}\\${filename}`,
+    endpoint: "POST /save-base64 → POST /open-file",
+    previewLabel: "File details",
+    previewText: sizeLabel ? `Generated file (${sizeLabel})` : "",
+  });
+
+  if (activeSessionId !== sessionId) return;
+  if (!allowed) {
+    appendMessageElement({
+      role: "note",
+      content: "Action cancelled.",
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), BRIDGE_TIMEOUT_MS);
 
@@ -758,11 +923,25 @@ async function saveAndOpenViaBridge(blob, filename, activeSessionId) {
 }
 
 async function executeBridgeAction(action, activeSessionId) {
+  const details = describeBridgeAction(action);
+  if (!details) return;
+
   const token = getBridgeToken();
   if (!token) {
     appendMessageElement({
       role: "note",
       content: "Local bridge token is not set on this device. Open Settings to add it.",
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
+  const allowed = await requestBridgePermission(details);
+  if (activeSessionId !== sessionId) return;
+  if (!allowed) {
+    appendMessageElement({
+      role: "note",
+      content: "Action cancelled.",
       timestamp: new Date().toISOString(),
     });
     return;
