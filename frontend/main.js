@@ -9,6 +9,7 @@ const STORAGE_KEY = "voice_assistant_history_v1";
 const TTS_PREF_KEY = "voice_assistant_tts_enabled_v1";
 const BRIDGE_TOKEN_KEY = "bridgeToken";
 const CONFIRM_ACTIONS_KEY = "confirmLocalActions";
+const VOICE_GENDER_KEY = "voiceGender";
 const SAFE_WORKSPACE_LABEL = "D:\\voice-agent\\workspace";
 const CLIENT_TIMEOUT_MS = 35_000;
 const GENERATE_FILE_TIMEOUT_MS = 20_000;
@@ -39,6 +40,7 @@ const bridgeTokenInput = document.getElementById("bridgeTokenInput");
 const bridgeClearBtn = document.getElementById("bridgeClearBtn");
 const bridgeTokenStatus = document.getElementById("bridgeTokenStatus");
 const confirmActionsToggle = document.getElementById("confirmActionsToggle");
+const voiceGenderSelect = document.getElementById("voiceGenderSelect");
 const permissionModal = document.getElementById("permissionModal");
 const permActionEl = document.getElementById("permAction");
 const permTargetEl = document.getElementById("permTarget");
@@ -52,6 +54,7 @@ const permAllowBtn = document.getElementById("permAllowBtn");
 let history = loadHistory();
 let ttsEnabled = loadTtsPreference();
 let confirmLocalActions = loadConfirmPreference();
+let voiceGender = loadVoiceGenderPreference();
 let recognition = null;
 let isListening = false;
 let isSending = false;
@@ -89,12 +92,24 @@ function loadConfirmPreference() {
   }
 }
 
+function loadVoiceGenderPreference() {
+  try {
+    const raw = localStorage.getItem(VOICE_GENDER_KEY);
+    return raw === "female" ? "female" : "male";
+  } catch {
+    return "male";
+  }
+}
+
 function initBridgeSettingsUI() {
   const saved = getBridgeToken();
   bridgeTokenInput.value = saved;
   updateBridgeTokenStatus(Boolean(saved));
   if (confirmActionsToggle) {
     confirmActionsToggle.checked = confirmLocalActions;
+  }
+  if (voiceGenderSelect) {
+    voiceGenderSelect.value = voiceGender;
   }
 }
 
@@ -264,6 +279,17 @@ function bindEvents() {
     }
     updateBridgeTokenStatus(false);
   });
+
+  if (voiceGenderSelect) {
+    voiceGenderSelect.addEventListener("change", () => {
+      voiceGender = voiceGenderSelect.value === "female" ? "female" : "male";
+      try {
+        localStorage.setItem(VOICE_GENDER_KEY, voiceGender);
+      } catch {
+        // Ignore storage errors.
+      }
+    });
+  }
 
   if (confirmActionsToggle) {
     confirmActionsToggle.addEventListener("change", () => {
@@ -1076,7 +1102,7 @@ function findBengaliVoice() {
 }
 
 function playBackendTts(text, lang = "bn") {
-  const url = `${TTS_URL}?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(text)}`;
+  const url = `${TTS_URL}?lang=${encodeURIComponent(lang)}&voice=${encodeURIComponent(voiceGender)}&text=${encodeURIComponent(text)}`;
   const audio = new Audio(url);
   currentAudio = audio;
 

@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import fs from "node:fs";
 import path from "node:path";
 import PDFDocument from "pdfkit";
-import * as googleTTS from "google-tts-api";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { rateLimit } from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 
@@ -373,6 +373,53 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
+const BANGLA_TTS_VOICES = Object.freeze({
+  male: "bn-BD-PradeepNeural",
+  female: "bn-BD-NabanitaNeural",
+});
+
+function escapeXml(text) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function synthesizeEdgeTtsBuffer(text, voiceName) {
+  return new Promise((resolve, reject) => {
+    const tts = new MsEdgeTTS({
+      connectionTimeoutMs: 10_000,
+      synthesisTimeoutMs: 20_000,
+    });
+
+    let settled = false;
+    const finish = (err, buf) => {
+      if (settled) return;
+      settled = true;
+      try {
+        tts.close();
+      } catch {
+        // Ignore close errors.
+      }
+      if (err) reject(err);
+      else resolve(buf);
+    };
+
+    tts
+      .setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
+      .then(() => {
+        const { audioStream } = tts.toStream(escapeXml(text));
+        const chunks = [];
+        audioStream.on("data", (chunk) => chunks.push(chunk));
+        audioStream.on("error", (err) => finish(err));
+        audioStream.on("end", () => finish(null, Buffer.concat(chunks)));
+      })
+      .catch((err) => finish(err));
+  });
+}
+
 app.get("/api/tts", async (req, res) => {
   const text = typeof req.query.text === "string" ? req.query.text.trim() : "";
   if (!text) {
@@ -387,33 +434,35 @@ app.get("/api/tts", async (req, res) => {
       .json({ error: "Text is too long for TTS (max 1500 characters)." });
   }
 
-  const rawLang =
-    typeof req.query.lang === "string" ? req.query.lang.trim() : "bn";
-  const lang = /^[a-z]{2}(-[a-zA-Z]{2})?$/.test(rawLang) ? rawLang : "bn";
+  const rawVoice =
+    typeof req.query.voice === "string"
+      ? req.query.voice.trim().toLowerCase()
+      : "male";
+  const voiceKey = rawVoice === "female" ? "female" : "male";
+  const voiceName = BANGLA_TTS_VOICES[voiceKey];
 
   try {
-    const chunks = await googleTTS.getAllAudioBase64(text, {
-      lang,
-      slow: false,
-      host: "https://translate.google.com",
-      timeout: 10_000,
-      splitPunct: ",.?!;।",
-    });
-
-    if (!Array.isArray(chunks) || chunks.length === 0) {
-      return res.status(502).json({ error: "No TTS audio returned." });
+    let audioBuffer;
+    try {
+      audioBuffer = await synthesizeEdgeTtsBuffer(text, voiceName);
+    } catch (firstErr) {
+      console.warn(
+        "Edge TTS attempt 1 failed, retrying once:",
+        firstErr?.message || firstErr
+      );
+      audioBuffer = await synthesizeEdgeTtsBuffer(text, voiceName);
     }
 
-    const audioBuffer = Buffer.concat(
-      chunks.map((chunk) => Buffer.from(chunk.base64, "base64"))
-    );
+    if (!audioBuffer || audioBuffer.length === 0) {
+      return res.status(502).json({ error: "No TTS audio returned." });
+    }
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", String(audioBuffer.length));
     res.setHeader("Cache-Control", "public, max-age=3600");
     return res.send(audioBuffer);
   } catch (err) {
-    console.error("TTS error:", err?.message || err);
+    console.error("Edge TTS error:", err?.message || err);
     return res
       .status(502)
       .json({ error: "Failed to generate text-to-speech audio." });

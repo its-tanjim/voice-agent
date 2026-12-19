@@ -239,6 +239,21 @@ body {
   border-top: 1px solid var(--border);
 }
 
+.voice-gender-select {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.voice-gender-select:focus {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
 .toggle-label {
   display: flex;
   align-items: center;
